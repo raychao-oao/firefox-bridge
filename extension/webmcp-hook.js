@@ -43,7 +43,9 @@ function buildWebmcpHookSource() {
     }, payload), '*');
   }
 
-  document.modelContext = {
+  // A real EventTarget: pages listen for toolactivated/toolcancel on it, and
+  // a plain object would throw there and abort the rest of their script.
+  document.modelContext = Object.assign(new EventTarget(), {
     registerTool: function (tool) {
       if (!tool || typeof tool.name !== 'string' || typeof tool.execute !== 'function') {
         throw new TypeError('registerTool requires at least {name: string, execute: function}');
@@ -59,7 +61,7 @@ function buildWebmcpHookSource() {
         },
       });
     },
-  };
+  });
 
   window.addEventListener('message', function (event) {
     if (event.source !== window) return;
