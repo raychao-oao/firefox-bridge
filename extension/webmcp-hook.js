@@ -21,6 +21,10 @@
 // require()'d directly from native-host/test/webmcp-hook.test.js via
 // createRequire, same dual-mode pattern as dialog-hook.js.
 function buildWebmcpHookSource() {
+  // A background-page global in Firefox; require()'d under Node tests.
+  const declarativeFactory = typeof createWebmcpDeclarative === 'function'
+    ? createWebmcpDeclarative
+    : require('./webmcp-declarative.js').createWebmcpDeclarative;
   return `
 (function () {
   if (window.__firefoxBridgeWebmcpHookInstalled__) return; // idempotent
@@ -51,6 +55,7 @@ function buildWebmcpHookSource() {
         throw new TypeError('registerTool requires at least {name: string, execute: function}');
       }
       toolExecutors.set(tool.name, tool.execute);
+      // Posted even when a form already claimed the name: registerTool wins.
       post('tool.register', {
         tool: {
           name: tool.name,
@@ -61,6 +66,18 @@ function buildWebmcpHookSource() {
         },
       });
     },
+  });
+
+  // Declarative tools (<form toolname>). A same-named registerTool() tool
+  // always wins, so nothing is posted for a name it already holds.
+  var declarative = (${declarativeFactory.toString()})();
+  var formTools = new Map(); // toolName -> {tool, form}
+  declarative.watchForms(document, function (tool, form) {
+    formTools.set(tool.name, { tool: tool, form: form });
+    if (!toolExecutors.has(tool.name)) post('tool.register', { tool: tool });
+  }, function (name) {
+    formTools.delete(name);
+    if (!toolExecutors.has(name)) post('tool.unregister', { toolName: name });
   });
 
   window.addEventListener('message', function (event) {

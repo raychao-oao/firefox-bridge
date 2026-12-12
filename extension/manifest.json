@@ -31,7 +31,7 @@
   ],
   "browser_action": {},
   "background": {
-    "scripts": ["policy-gate.js", "bookmark-helpers.js", "dialog-whitelist.js", "dialog-hook.js", "webmcp-whitelist.js", "webmcp-hook.js", "background.js"],
+    "scripts": ["policy-gate.js", "bookmark-helpers.js", "dialog-whitelist.js", "dialog-hook.js", "webmcp-whitelist.js", "webmcp-declarative.js", "webmcp-hook.js", "background.js"],
     "persistent": true
   },
   "content_scripts": [
