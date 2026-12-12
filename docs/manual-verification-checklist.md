@@ -1002,3 +1002,19 @@ already connected.
       `webmcp_call_tool` against it returns
       `{ ok: false, error: 'not_whitelisted' }` (distinct from
       `stale_registration`).
+
+### WebMCP declarative forms
+
+Serve `native-host/test/fixtures` with `python3 -m http.server 8765 -d native-host/test/fixtures`,
+`add_webmcp_whitelist` `localhost`, open `http://localhost:8765/webmcp-declarative.html`.
+
+- [ ] `webmcp_list_tools` shows `fx_respond`, `fx_fill_only`, `fx_required`, `fx_navigate`.
+- [ ] `fx_respond {q}` returns `{echo: q}`; the page logs `toolactivated fx_respond`.
+- [ ] `fx_fill_only {note}` returns `filled_awaiting_user`; field filled, page not submitted.
+- [ ] `fx_required {}` fails with `validation_failed: who`.
+- [ ] `fx_navigate {term}` returns `submitted` (not `tool_call_timeout`) and the page navigates.
+- [ ] Click "Remove fx_respond": the tool drops out of `webmcp_list_tools`.
+- [ ] `https://www.oao.tw/ai-knowledge/` (reloaded) lists `search_articles` once; searching
+      `Claude Code` returns results.
+- [ ] `remove_webmcp_whitelist` `localhost` afterwards.
+
