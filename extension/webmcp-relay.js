@@ -28,6 +28,8 @@
 
     if (data.type === 'tool.register') {
       browser.runtime.sendMessage({ type: 'webmcp-tool-register', tool: data.tool });
+    } else if (data.type === 'tool.unregister') {
+      browser.runtime.sendMessage({ type: 'webmcp-tool-unregister', toolName: data.toolName });
     } else if (data.type === 'tool.result') {
       browser.runtime.sendMessage({ type: 'webmcp-tool-result', requestId: data.requestId, result: data.result });
     } else if (data.type === 'tool.error') {

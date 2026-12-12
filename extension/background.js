@@ -431,6 +431,16 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     return;
   }
 
+  if (msg.type === 'webmcp-tool-unregister') {
+    // A declarative form left the page. Same sender checks as register, and
+    // only the document that owns the entry may remove from it.
+    if (sender.frameId !== 0) return;
+    if (!isWebmcpHostnameAllowed(normalizeWebmcpHostname(sender.url), webmcpWhitelist)) return;
+    const entry = webmcpToolRegistry.get(tabId);
+    if (entry && entry.documentId === sender.documentId) entry.tools.delete(msg.toolName);
+    return;
+  }
+
   if (msg.type === 'webmcp-tool-result' || msg.type === 'webmcp-tool-error') {
     // Binding validation, NOT a whitelist re-check -- see this task's
     // header note on why re-checking the whitelist here would create a

@@ -94,6 +94,24 @@ name/schema); `webmcp_call_tool` invokes one by name, passing back the same `doc
 call made after the page navigates away fails cleanly instead of silently hitting the wrong
 document.
 
+Declarative WebMCP forms (`<form toolname tooldescription>`) on whitelisted pages are listed
+and called through the same two tools; a `registerTool` tool with the same name takes
+precedence. Arguments are keyed by field `name`, and unknown fields or wrong types are rejected
+before anything is filled. A call returns one of:
+
+| Form | Result |
+|---|---|
+| no `toolautosubmit` | `{status: "filled_awaiting_user"}`, filled but not submitted |
+| fails validation | error `validation_failed: <fields>` |
+| handler calls `preventDefault()` + `respondWith()` | whatever the promise resolves to |
+| any other submit, including navigation | `{status: "submitted"}`, no page result |
+
+Forms with a required password or file field are not listed, readonly fields are not offered,
+and a value the control would silently change (an unparseable date, a number outside `min`/`max`)
+is rejected. Two differences from the draft
+spec: a form without `toolautosubmit` returns immediately instead of waiting for the person to
+submit (calls time out after 20s), and `'agentInvoked' in SubmitEvent.prototype` stays `false`.
+
 ## Install
 
 **Requires Firefox 153.0 or later** as of the WebMCP shim feature (native `documentId`
@@ -360,8 +378,14 @@ manual checklist to run through after changes there.
 - WebMCP shim only supports the top-level frame — tools registered from inside an iframe
   are never seen
 - WebMCP shim only shims `document.modelContext`, not `navigator.modelContext`
-- WebMCP shim has no `unregister` — a long-lived single-page-app's tool set only ever grows
-  across `registerTool()` calls; reload the page to reset it
+- WebMCP shim has no `unregister` for `registerTool` tools — a long-lived single-page-app's
+  set only ever grows; reload the page to reset it (declarative forms are removed when the
+  form leaves the page)
+- Declarative WebMCP does not read `application/ld+json` results, fire `toolcancel`, or apply
+  the `:tool-form-active` styles
+- On a whitelisted host, injected HTML alone (no script) can define a declarative tool with its
+  own description, and a `toolautosubmit` form submits without confirmation — whitelist only
+  sites whose markup you trust
 - WebMCP shim doesn't guard against a future native Firefox implementation of
   `document.modelContext` — if Firefox ever ships one natively, this shim would currently
   clobber it (acceptable for now since no such native implementation exists yet)

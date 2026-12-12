@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "MCP Browser Bridge",
-  "version": "0.3.25",
+  "version": "0.3.26",
   "description": "Lets MCP-capable CLIs (Claude Code, Codex, etc.) operate your existing Firefox tabs.",
   "browser_specific_settings": {
     "gecko": {
@@ -31,7 +31,7 @@
   ],
   "browser_action": {},
   "background": {
-    "scripts": ["policy-gate.js", "bookmark-helpers.js", "dialog-whitelist.js", "dialog-hook.js", "webmcp-whitelist.js", "webmcp-hook.js", "background.js"],
+    "scripts": ["policy-gate.js", "bookmark-helpers.js", "dialog-whitelist.js", "dialog-hook.js", "webmcp-whitelist.js", "webmcp-declarative.js", "webmcp-hook.js", "background.js"],
     "persistent": true
   },
   "content_scripts": [
