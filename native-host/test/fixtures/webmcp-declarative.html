@@ -6,13 +6,17 @@
   <label>Query <input name="q"></label><button>Go</button>
 </form>
 <form toolname="fx_fill_only" tooldescription="Filled but never auto-submitted">
-  <input name="note"><button>Send</button>
+  <input name="note"><input type="range" name="level" min="0" max="10"><button>Send</button>
 </form>
 <form toolname="fx_required" tooldescription="Has a required field" toolautosubmit>
   <input name="who" required><button>Go</button>
 </form>
 <form toolname="fx_navigate" tooldescription="Plain GET submit that navigates" action="" method="get" toolautosubmit>
   <input name="term"><button>Go</button>
+</form>
+<form toolname="fx_shadowed" tooldescription="Field names that shadow form members" toolautosubmit
+      onsubmit="return false">
+  <input name="elements"><input name="requestSubmit"><input name="getAttribute"><input name="ownerDocument"><button>Go</button>
 </form>
 <button type="button" id="remove">Remove fx_respond</button>
 <pre id="log"></pre>

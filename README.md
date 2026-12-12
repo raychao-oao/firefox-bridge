@@ -106,7 +106,9 @@ before anything is filled. A call returns one of:
 | handler calls `preventDefault()` + `respondWith()` | whatever the promise resolves to |
 | any other submit, including navigation | `{status: "submitted"}`, no page result |
 
-Forms with a required password or file field are not listed. Two differences from the draft
+Forms with a required password or file field are not listed, readonly fields are not offered,
+and a value the control would silently change (an unparseable date, a number outside `min`/`max`)
+is rejected. Two differences from the draft
 spec: a form without `toolautosubmit` returns immediately instead of waiting for the person to
 submit (calls time out after 20s), and `'agentInvoked' in SubmitEvent.prototype` stays `false`.
 

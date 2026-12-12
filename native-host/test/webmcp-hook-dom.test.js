@@ -166,11 +166,66 @@ test('respondWith without preventDefault', async () => {
   assert.equal(reply.result.status, 'submitted');
 });
 
-test('clobbering field names still work', async () => {
+// jsdom does not implement form named-property shadowing (Firefox does), so
+// it is emulated with own properties that hide the prototype members.
+function shadow(form, names) {
+  for (const name of names) {
+    Object.defineProperty(form, name, { value: form.querySelector(`[name="${name}"]`), configurable: true });
+  }
+}
+
+test('field names that shadow form members still work', async () => {
+  const names = ['elements', 'requestSubmit', 'checkValidity', 'getAttribute', 'hasAttribute', 'ownerDocument'];
+  const page = loadPage(`<form toolname="s" tooldescription="d" toolautosubmit>
+    ${names.map((n) => `<input name="${n}">`).join('')}</form>`);
+  const form = page.window.document.querySelector('form');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  shadow(form, names);
+  await page.settle();
+  assert.equal(ofType(page, 'tool.register').length, 1);
+  const reply = await page.call('s', { elements: '1' });
+  assert.equal(reply.result?.status, 'submitted', reply.error);
+});
+
+test('one unreadable form does not hide the others', async () => {
+  const page = loadPage(`<form toolname="bad" tooldescription="d"><input name="a"></form>
+    <form toolname="good" tooldescription="d"><input name="b"></form>`);
+  Object.defineProperty(page.window.document.querySelector('input'), 'labels', {
+    get() { throw new Error('unreadable'); },
+  });
+  await page.settle();
+  assert.deepEqual(ofType(page, 'tool.register').map((m) => m.tool.name), ['good']);
+});
+
+test('values a control would alter are rejected before anything is filled', async () => {
+  const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit novalidate>
+    <input name="q"><input type="date" name="d"><input type="time" name="t"><input type="color" name="c">
+    <input type="range" name="r" min="0" max="10"><input type="number" name="n" max="8"></form>`);
+  const bad = [{ d: 'tomorrow' }, { t: '5pm' }, { c: 'red' }, { r: 100 }, { n: 100 }, { q: 'a\nb' }];
+  for (const args of bad) {
+    const reply = await page.call('s', { q: 'x', ...args });
+    assert.equal(reply.error, `invalid_arguments: ${Object.keys(args)[0]}`, JSON.stringify(args));
+  }
+  assert.equal(page.submits.length, 0);
+  assert.equal(page.window.document.querySelector('input').value, '');
+});
+
+test('equivalent spellings of a value are accepted', async () => {
   const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit>
-    <input name="requestSubmit"><input name="elements"><input name="checkValidity"></form>`);
-  const reply = await page.call('s', { requestSubmit: '1', elements: '2' });
-  assert.equal(reply.result.status, 'submitted');
+    <input type="date" name="d"><input type="color" name="c"><input type="range" name="r" min="0" max="10">
+    <textarea name="m"></textarea></form>`);
+  const reply = await page.call('s', { d: '2026-12-12', c: '#FF0000', r: 7, m: 'a\r\nb' });
+  assert.equal(reply.result?.status, 'submitted', reply.error);
+});
+
+test('readonly fields are not offered or overwritten', async () => {
+  const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit>
+    <input name="price" value="9.99" readonly><input name="q"></form>`);
+  const [msg] = ofType(page, 'tool.register');
+  assert.deepEqual(Object.keys(msg.tool.inputSchema.properties), ['q']);
+  const reply = await page.call('s', { price: '0.01' });
+  assert.equal(reply.error, 'invalid_arguments: price');
+  assert.equal(page.window.document.querySelector('input').value, '9.99');
 });
 
 test('human submit is untouched', async () => {

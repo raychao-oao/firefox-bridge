@@ -1008,11 +1008,15 @@ already connected.
 Serve `native-host/test/fixtures` with `python3 -m http.server 8765 -d native-host/test/fixtures`,
 `add_webmcp_whitelist` `localhost`, open `http://localhost:8765/webmcp-declarative.html`.
 
-- [ ] `webmcp_list_tools` shows `fx_respond`, `fx_fill_only`, `fx_required`, `fx_navigate`.
+- [ ] `webmcp_list_tools` shows `fx_respond`, `fx_fill_only`, `fx_required`, `fx_navigate`,
+      `fx_shadowed`.
 - [ ] `fx_respond {q}` returns `{echo: q}`; the page logs `toolactivated fx_respond`.
 - [ ] `fx_fill_only {note}` returns `filled_awaiting_user`; field filled, page not submitted.
+- [ ] `fx_fill_only {level: 2.5}` fails with `invalid_arguments: level` (step snapping is
+      Firefox-only, not covered by the unit tests).
 - [ ] `fx_required {}` fails with `validation_failed: who`.
 - [ ] `fx_navigate {term}` returns `submitted` (not `tool_call_timeout`) and the page navigates.
+- [ ] `fx_shadowed` is listed, and calling it with `{elements: "1"}` returns `submitted`.
 - [ ] Click "Remove fx_respond": the tool drops out of `webmcp_list_tools`.
 - [ ] `https://www.oao.tw/ai-knowledge/` (reloaded) lists `search_articles` once; searching
       `Claude Code` returns results.

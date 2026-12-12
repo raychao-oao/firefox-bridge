@@ -15,20 +15,30 @@ function createWebmcpDeclarative() {
     'required', 'disabled', 'value', 'min', 'max', 'multiple', 'aria-description', 'id', 'form',
   ];
 
-  // A field named "elements" or "requestSubmit" shadows the form's own
-  // member, so those are always taken from the prototype.
-  function formProto(form) {
-    return form.ownerDocument.defaultView.HTMLFormElement.prototype;
+  // Where a readonly attribute actually stops a person from editing.
+  var READONLY_IGNORED_TYPES = ['checkbox', 'radio', 'range', 'color', 'select-one', 'select-multiple'];
+  // Types whose value the browser rewrites into a canonical spelling.
+  var RESPELLED_TYPES = ['date', 'time', 'month', 'week', 'datetime-local'];
+
+  // A field named "elements", "getAttribute", "ownerDocument", ... shadows the
+  // form's own member, so form members are only reached through prototypes.
+  function attr(form, name) {
+    return Element.prototype.getAttribute.call(form, name);
+  }
+
+  function hasAttr(form, name) {
+    return Element.prototype.hasAttribute.call(form, name);
   }
 
   // name -> controls sharing it, in document order.
   function fieldGroups(form) {
-    var elements = Object.getOwnPropertyDescriptor(formProto(form), 'elements').get.call(form);
+    var elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements').get.call(form);
     var groups = new Map();
     Array.prototype.forEach.call(elements, function (el) {
       if (['input', 'select', 'textarea'].indexOf(el.localName) === -1) return;
       var name = el.getAttribute('name');
       if (!name || el.matches(':disabled') || SKIPPED_TYPES.indexOf(el.type) !== -1) return;
+      if (el.readOnly && READONLY_IGNORED_TYPES.indexOf(el.type) === -1) return;
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(el);
     });
@@ -111,7 +121,7 @@ function createWebmcpDeclarative() {
     Object.defineProperty(event, 'respondWith', {
       value: function (response) {
         if (!call.open || !event.defaultPrevented) {
-          throw new (event.target.ownerDocument.defaultView.DOMException)(
+          throw new DOMException(
             'respondWith() needs preventDefault() first, during the submit event', 'InvalidStateError');
         }
         call.response = { promise: response };
@@ -123,14 +133,30 @@ function createWebmcpDeclarative() {
     return typeof value === 'string' && allowed.indexOf(value) !== -1;
   }
 
+  // The browser silently rewrites values a control cannot hold ("tomorrow" in a
+  // date field becomes empty), so each one is tried on a detached copy first.
+  function holds(control, value) {
+    var probe = control.cloneNode(false);
+    setProperty(probe, 'value', value);
+    if (RESPELLED_TYPES.indexOf(probe.type) !== -1) return value === '' || probe.value !== '';
+    if (probe.type === 'color') return probe.value === value.toLowerCase();
+    if (probe.type === 'textarea') return probe.value === value.replace(/\r\n?/g, '\n');
+    return probe.value === value;
+  }
+
   function accepts(controls, value) {
     var schema = fieldSchema(controls);
     if (schema.type === 'boolean') return typeof value === 'boolean';
-    if (schema.type === 'number') return typeof value === 'number' && isFinite(value);
+    if (schema.type === 'number') {
+      // min/max are checked here too: novalidate forms skip checkValidity.
+      return typeof value === 'number' && isFinite(value)
+        && !(value < schema.minimum) && !(value > schema.maximum) && holds(controls[0], String(value));
+    }
     if (schema.type === 'array') {
       return Array.isArray(value) && value.every(function (item) { return isStringIn(item, schema.items.enum); });
     }
-    return schema.enum ? isStringIn(value, schema.enum) : typeof value === 'string';
+    if (schema.enum) return isStringIn(value, schema.enum);
+    return typeof value === 'string' && holds(controls[0], value);
   }
 
   // Prototype setters, so frameworks that wrap the instance property still
@@ -164,8 +190,6 @@ function createWebmcpDeclarative() {
   }
 
   async function runFormTool(form, args) {
-    var document = form.ownerDocument;
-    var view = document.defaultView;
     var input = args === undefined ? {} : args;
     var groups = fieldGroups(form);
 
@@ -178,18 +202,18 @@ function createWebmcpDeclarative() {
 
     Object.keys(input).forEach(function (name) { fill(groups.get(name), input[name]); });
 
-    var activated = new view.Event('toolactivated');
-    Object.defineProperty(activated, 'toolName', { value: form.getAttribute('toolname') });
+    var activated = new Event('toolactivated');
+    Object.defineProperty(activated, 'toolName', { value: attr(form, 'toolname') });
     document.modelContext.dispatchEvent(activated);
 
-    if (!form.hasAttribute('toolautosubmit')) {
-      var button = view.Element.prototype.querySelector.call(
+    if (!hasAttr(form, 'toolautosubmit')) {
+      var button = Element.prototype.querySelector.call(
         form, 'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]');
       if (button) button.focus();
       return { status: 'filled_awaiting_user' };
     }
 
-    if (!form.hasAttribute('novalidate') && !formProto(form).checkValidity.call(form)) {
+    if (!hasAttr(form, 'novalidate') && !HTMLFormElement.prototype.checkValidity.call(form)) {
       var invalid = [];
       fieldGroups(form).forEach(function (controls, name) {
         if (controls.some(function (el) { return !el.validity.valid; })) invalid.push(name);
@@ -200,7 +224,7 @@ function createWebmcpDeclarative() {
     var call = { open: true, response: null };
     pendingSubmits.set(form, call);
     try {
-      formProto(form).requestSubmit.call(form); // dispatches submit synchronously
+      HTMLFormElement.prototype.requestSubmit.call(form); // dispatches submit synchronously
     } finally {
       call.open = false;
       pendingSubmits.delete(form);
@@ -218,11 +242,15 @@ function createWebmcpDeclarative() {
       scheduled = false;
       var found = new Map();
       document.querySelectorAll('form[toolname][tooldescription]').forEach(function (form) {
-        var name = form.getAttribute('toolname');
-        var description = form.getAttribute('tooldescription');
-        if (!name || !description || found.has(name)) return;
-        var inputSchema = buildFormSchema(form);
-        if (inputSchema) found.set(name, { form: form, tool: { name: name, description: description, inputSchema: inputSchema } });
+        try {
+          var name = attr(form, 'toolname');
+          var description = attr(form, 'tooldescription');
+          if (!name || !description || found.has(name)) return;
+          var inputSchema = buildFormSchema(form);
+          if (inputSchema) found.set(name, { form: form, tool: { name: name, description: description, inputSchema: inputSchema } });
+        } catch (err) {
+          console.warn('firefox-bridge: skipped a declarative form', err); // one odd form must not hide the rest
+        }
       });
       found.forEach(function (entry, name) {
         var signature = JSON.stringify(entry.tool);
