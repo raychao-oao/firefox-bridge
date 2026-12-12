@@ -89,6 +89,10 @@ function buildWebmcpHookSource() {
     var requestId = data.requestId;
     var toolName = data.toolName;
     var executeFn = toolExecutors.get(toolName);
+    var formTool = formTools.get(toolName);
+    if (!executeFn && formTool) {
+      executeFn = function (args) { return declarative.runFormTool(formTool.form, args); };
+    }
     if (typeof executeFn !== 'function') {
       post('tool.error', { requestId: requestId, error: 'unknown_tool: ' + toolName });
       return;

@@ -76,3 +76,120 @@ test('registerTool wins over a same-named form', async () => {
   assert.deepEqual(ofType(page, 'tool.register').map((m) => m.tool.description), ['js']);
   assert.equal(ofType(page, 'tool.unregister').length, 0);
 });
+
+const AUTO = '<form toolname="s" tooldescription="d" toolautosubmit><input name="q"></form>';
+
+async function formPage(html = AUTO, onSubmit) {
+  const page = loadPage(html);
+  const submits = [];
+  const form = page.window.document.querySelector('form');
+  form.addEventListener('submit', (e) => {
+    submits.push(e);
+    if (onSubmit) onSubmit(e, page.window);
+    else e.preventDefault();
+  });
+  await page.settle();
+  return { ...page, form, submits };
+}
+
+test('respondWith result is returned', async () => {
+  const page = await formPage(AUTO, (e, window) => {
+    e.preventDefault();
+    const input = window.document.querySelector('input');
+    e.respondWith(Promise.resolve({ hit: `${e.agentInvoked}:${input.value}` }));
+  });
+  const reply = await page.call('s', { q: 'x' });
+  assert.deepEqual(plain(reply.result), { hit: 'true:x' });
+});
+
+test('without toolautosubmit nothing is submitted', async () => {
+  const page = await formPage(AUTO.replace(' toolautosubmit', ''));
+  const reply = await page.call('s', { q: 'x' });
+  assert.equal(reply.result.status, 'filled_awaiting_user');
+  assert.equal(page.submits.length, 0);
+  assert.equal(page.window.document.querySelector('input').value, 'x');
+});
+
+test('plain submit returns submitted', async () => {
+  const page = await formPage();
+  const reply = await page.call('s', { q: 'x' });
+  assert.equal(reply.result.status, 'submitted');
+  assert.equal(page.submits.length, 1);
+});
+
+test('invalid form reports the field', async () => {
+  const page = await formPage(AUTO.replace('name="q"', 'name="q" required'));
+  const reply = await page.call('s', {});
+  assert.equal(reply.error, 'validation_failed: q');
+});
+
+test('bad arguments change nothing', async () => {
+  const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit>
+    <input name="q"><input type="checkbox" name="c">
+    <select name="t"><option value="a">A</option></select></form>`);
+  for (const args of [{ q: 'x', nope: 1 }, { q: 'x', t: 'z' }, { q: 'x', c: 'false' }]) {
+    const reply = await page.call('s', args);
+    assert.match(reply.error, /^invalid_arguments:/);
+  }
+  assert.equal(page.submits.length, 0);
+  assert.equal(page.window.document.querySelector('input').value, '');
+});
+
+test('checkboxes, radios and multi-selects are filled', async () => {
+  const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit>
+    <input type="checkbox" name="c"><input type="radio" name="r" value="a"><input type="radio" name="r" value="b">
+    <input type="checkbox" name="g" value="1"><input type="checkbox" name="g" value="2">
+    <select name="m" multiple><option value="x">X</option><option value="y">Y</option></select></form>`);
+  const reply = await page.call('s', { c: true, r: 'b', g: ['2'], m: ['y'] });
+  assert.equal(reply.result.status, 'submitted');
+  const data = new page.window.FormData(page.form);
+  assert.deepEqual([...data.entries()].map((e) => e.join('=')), ['c=on', 'r=b', 'g=2', 'm=y']);
+});
+
+test('rejected respondWith surfaces as error', async () => {
+  const page = await formPage(AUTO, (e) => {
+    e.preventDefault();
+    e.respondWith(Promise.reject(new Error('boom')));
+  });
+  const reply = await page.call('s', { q: 'x' });
+  assert.equal(reply.error, 'boom');
+});
+
+test('respondWith without preventDefault', async () => {
+  let thrown;
+  const page = await formPage(AUTO, (e) => {
+    try { e.respondWith(Promise.resolve(1)); } catch (err) { thrown = err.name; }
+    e.preventDefault();
+  });
+  const reply = await page.call('s', { q: 'x' });
+  assert.equal(thrown, 'InvalidStateError');
+  assert.equal(reply.result.status, 'submitted');
+});
+
+test('clobbering field names still work', async () => {
+  const page = await formPage(`<form toolname="s" tooldescription="d" toolautosubmit>
+    <input name="requestSubmit"><input name="elements"><input name="checkValidity"></form>`);
+  const reply = await page.call('s', { requestSubmit: '1', elements: '2' });
+  assert.equal(reply.result.status, 'submitted');
+});
+
+test('human submit is untouched', async () => {
+  const page = await formPage();
+  page.form.requestSubmit();
+  assert.equal(page.submits[0].agentInvoked, undefined);
+});
+
+test('prototype is not patched', async () => {
+  const page = await formPage();
+  await page.call('s', { q: 'x' });
+  assert.equal(page.submits[0].agentInvoked, true);
+  assert.equal('agentInvoked' in page.window.SubmitEvent.prototype, false);
+});
+
+test('toolactivated names the tool', async () => {
+  const page = await formPage();
+  const seen = [];
+  page.window.document.modelContext.addEventListener('toolactivated', (e) => seen.push(e.toolName));
+  await page.call('s', { q: 'x' });
+  assert.deepEqual(seen, ['s']);
+});
